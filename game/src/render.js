@@ -283,26 +283,28 @@ export function render(ctx, state, now) {
   if (state.phase === 'title') {
     ctx.fillStyle = 'rgba(6,12,24,0.55)';
     ctx.fillRect(0, HUD_H, VIEW.w, VIEW.h - HUD_H);
-    panel(ctx, 330, 190, 620, 330);
+    panel(ctx, 330, 180, 620, 360);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffd23f';
     ctx.font = 'bold 46px system-ui, sans-serif';
-    ctx.fillText('SUNSET STRIKERS', VIEW.w / 2, 258);
+    ctx.fillText('SUNSET STRIKERS', VIEW.w / 2, 248);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 20px system-ui, sans-serif';
-    ctx.fillText('5-a-side soccer · first to the final whistle wins', VIEW.w / 2, 300);
+    ctx.fillText('5-a-side soccer · most goals at full time wins', VIEW.w / 2, 290);
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText('You are Ember FC (red). Control the ringed player —', VIEW.w / 2, 346);
-    ctx.fillText('the game auto-switches to the Ember player nearest the ball.', VIEW.w / 2, 370);
+    ctx.fillText('You are Ember FC (red). Control the ringed player —', VIEW.w / 2, 336);
+    ctx.fillText('the game auto-switches to the Ember player nearest the ball.', VIEW.w / 2, 360);
+    ctx.fillText('Walls bounce the ball back in · tackles happen automatically.', VIEW.w / 2, 384);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 16px system-ui, sans-serif';
-    ctx.fillText('WASD / Arrows — move      SPACE — shoot      X — pass', VIEW.w / 2, 408);
-    ctx.fillText('SHIFT — sprint (uses stamina)      CLICK — shoot at that spot', VIEW.w / 2, 432);
+    ctx.fillText('WASD / Arrows — move      SPACE — shoot      X — pass', VIEW.w / 2, 422);
+    ctx.fillText('SHIFT — sprint (uses stamina)      CLICK — shoot at that spot', VIEW.w / 2, 446);
+    ctx.fillText('Without the ball, CLICK a nearby teammate to control them.', VIEW.w / 2, 470);
     ctx.fillStyle = '#ffd23f';
     ctx.font = 'bold 22px system-ui, sans-serif';
     const blink = Math.sin(now * 4) > -0.2;
-    if (blink) ctx.fillText('Press ENTER or CLICK to kick off', VIEW.w / 2, 484);
+    if (blink) ctx.fillText('Press ENTER or CLICK to kick off', VIEW.w / 2, 512);
   }
 
   if (state.phase === 'goal') {

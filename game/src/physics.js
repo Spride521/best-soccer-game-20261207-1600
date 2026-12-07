@@ -13,9 +13,36 @@ function inGoalMouth(y) {
   return Math.abs(y - cy) < GOAL.half;
 }
 
+// Goal check, shared by loose balls and dribbles: the ball's CENTRE
+// crossing a goal line inside the mouth scores. (The old test demanded
+// the whole ball clear the net depth, which left a dead pocket behind
+// each line where a slow ball could rest unscored and uncollectable.)
+// Left goal belongs to the home side, so a ball in it scores for 'away';
+// right goal scores for 'home'.
+export function goalCheck(ball) {
+  if (ball.x < PITCH.x && inGoalMouth(ball.y)) return 'away';
+  if (ball.x > PITCH.x + PITCH.w && inGoalMouth(ball.y)) return 'home';
+  return null;
+}
+
 // Move the ball one step. Returns 'home' | 'away' | null when a goal is
 // scored (the team that scored), and reports wall bounces via onBounce.
+//
+// The step is split into sub-steps of at most ~10 px of ball travel, so a
+// 980 px/s shot can no longer jump over a 24 px post zone or a keeper's
+// pickup radius in a single 50 ms frame.
 export function stepBall(ball, dt, onBounce) {
+  const speed = Math.hypot(ball.vx, ball.vy);
+  const steps = Math.max(1, Math.ceil((speed * dt) / 10));
+  const sub = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    const scored = stepBallOnce(ball, sub, onBounce);
+    if (scored) return scored;
+  }
+  return null;
+}
+
+function stepBallOnce(ball, dt, onBounce) {
   const damp = Math.exp(-BALL_FRICTION * dt);
   ball.vx *= damp;
   ball.vy *= damp;
@@ -48,9 +75,11 @@ export function stepBall(ball, dt, onBounce) {
     }
   }
 
-  // Goal: the ball crosses a goal line inside the mouth.
-  if (ball.x - BALL_R < PITCH.x - GOAL.depth && inGoalMouth(ball.y)) return 'away';
-  if (ball.x + BALL_R > PITCH.x + PITCH.w + GOAL.depth && inGoalMouth(ball.y)) return 'home';
+  // Goal: the ball's centre crosses a goal line inside the mouth. Checked
+  // before any wall/net clamp, so a ball can never come to rest past the
+  // line unscored.
+  const scored = goalCheck(ball);
+  if (scored) return scored;
 
   // Walls: bounce everywhere except the goal mouths, where the ball may
   // travel into the net (caught by the goal check above).
@@ -115,6 +144,36 @@ export function pickupBall(ball, players, carrier, exclude = null) {
   for (const p of players) {
     if (p === exclude) continue;
     const d = Math.hypot(ball.x - p.x, ball.y - p.y);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+// Swept pickup: a fast ball can cross a keeper's pickup radius between
+// two frame-end positions, so check the whole segment the ball travelled
+// this frame, not just where it stopped. `endX`/`endY` default to the
+// ball's current spot; pass the goal-line crossing point instead to ask
+// whether anyone reached the ball before it crossed the line. Returns the
+// player whose centre came closest to the ball's path, or null.
+export function sweptPickupBall(ball, prevX, prevY, players, exclude = null, endX = ball.x, endY = ball.y) {
+  let best = null;
+  let bestD = 30;
+  const segX = endX - prevX;
+  const segY = endY - prevY;
+  const segLenSq = segX * segX + segY * segY;
+  for (const p of players) {
+    if (p === exclude) continue;
+    let t = 0;
+    if (segLenSq > 0) {
+      t = ((p.x - prevX) * segX + (p.y - prevY) * segY) / segLenSq;
+      t = Math.max(0, Math.min(1, t));
+    }
+    const cx = prevX + segX * t;
+    const cy = prevY + segY * t;
+    const d = Math.hypot(cx - p.x, cy - p.y);
     if (d < bestD) {
       bestD = d;
       best = p;

@@ -5,10 +5,10 @@
 import {
   PITCH, GOAL, MATCH_SECONDS, PLAYER_R, BALL_R, PLAYER_SPEED, SPRINT_MULT,
   SHOOT_POWER, PASS_POWER, DRIBBLE_OFFSET, TACKLE_RANGE, TACKLE_COOLDOWN,
-  STAMINA_MAX, STAMINA_DRAIN, STAMINA_REGEN, GOAL_CELEBRATION, KICKOFF_PAUSE,
+  STEAL_GRACE, STAMINA_MAX, STAMINA_DRAIN, STAMINA_REGEN, GOAL_CELEBRATION, KICKOFF_PAUSE,
   FORMATION, TEAMS,
 } from './config.js';
-import { stepBall, separatePlayers, pickupBall } from './physics.js';
+import { stepBall, separatePlayers, pickupBall, sweptPickupBall, goalCheck } from './physics.js';
 import { decideAI, bestPassTarget } from './ai.js';
 import { mulberry32, range } from './rng.js';
 
@@ -28,6 +28,8 @@ export class Game {
     this.goalTimer = 0;
     this.kickoffTimer = 0;
     this.passGrace = null;
+    this.stealGrace = null; // { team, until }: losers of a tackle cannot
+    // immediately re-steal, so a crowd cannot ping-pong the ball
     this.stats = { shots: { home: 0, away: 0 }, passes: { home: 0, away: 0 } };
     this.time = 0;
     this.buildTeams();
@@ -351,13 +353,21 @@ export class Game {
       }
     }
 
-    // --- tackles: an opponent close to the carrier steals the ball ---
+    // --- tackles: an opponent in contact with the carrier steals the ball.
+    // TACKLE_RANGE (30) exceeds the 28 px separation distance, so a tackle
+    // triggers on contact at any frame rate instead of depending on how
+    // far a player moves in one frame. ---
     if (this.carrier) {
       for (const p of this.players) {
         if (p.team === this.carrier.team || p.tackleCooldown > 0) continue;
+        // Post-steal grace: the team that just lost the ball cannot win it
+        // straight back while several players converge on the new carrier.
+        if (this.stealGrace && this.stealGrace.team === p.team && this.time < this.stealGrace.until) continue;
         const d = Math.hypot(p.x - this.carrier.x, p.y - this.carrier.y);
         if (d < TACKLE_RANGE) {
+          const loser = this.carrier.team;
           this.carrier = p;
+          this.stealGrace = { team: loser, until: this.time + STEAL_GRACE };
           p.tackleCooldown = TACKLE_COOLDOWN;
           this.sounds.kick(0.25);
           // Control never switches to the keeper: the human plays outfield.
@@ -379,21 +389,52 @@ export class Game {
       this.ball.vx = this.carrier.vx;
       this.ball.vy = this.carrier.vy;
       this.ball.roll += Math.hypot(this.carrier.vx, this.carrier.vy) * dt * 0.02;
-    } else {
-      const scored = stepBall(this.ball, dt, () => this.sounds.bounce());
-      this.ball.roll += Math.hypot(this.ball.vx, this.ball.vy) * dt * 0.02;
-      if (scored) {
-        this.onGoal(scored);
+      // A dribble across the goal line scores too, same rule as a shot.
+      const dribbleGoal = goalCheck(this.ball);
+      if (dribbleGoal) {
+        this.onGoal(dribbleGoal);
         return;
       }
+    } else {
+      const prevX = this.ball.x;
+      const prevY = this.ball.y;
+      const scored = stepBall(this.ball, dt, () => this.sounds.bounce());
+      this.ball.roll += Math.hypot(this.ball.vx, this.ball.vy) * dt * 0.02;
       const gracePlayer = this.passGrace && this.time < this.passGrace.until
         ? this.passGrace.player
         : null;
-      const picked = pickupBall(this.ball, this.players, null, gracePlayer);
-      if (picked) {
-        this.carrier = picked;
-        // Control switches to the new carrier, unless it is the keeper.
-        if (picked.team === 'home' && picked.slot !== 0) this.controlled = picked;
+      if (scored) {
+        // A player who reached the ball before it crossed the line saves
+        // it: check the ball's path up to the goal line, not past it, so a
+        // fast shot cannot skip a keeper standing on the line.
+        const lineX = scored === 'home' ? PITCH.x + PITCH.w : PITCH.x;
+        const t = this.ball.x !== prevX
+          ? Math.max(0, Math.min(1, (lineX - prevX) / (this.ball.x - prevX)))
+          : 1;
+        const crossY = prevY + (this.ball.y - prevY) * t;
+        const save = sweptPickupBall(this.ball, prevX, prevY, this.players, gracePlayer, lineX, crossY);
+        if (save) {
+          this.carrier = save;
+          this.ball.x = save.x;
+          this.ball.y = save.y;
+          this.ball.vx = 0;
+          this.ball.vy = 0;
+          if (save.team === 'home' && save.slot !== 0) this.controlled = save;
+          this.sounds.kick(0.25);
+        } else {
+          this.onGoal(scored);
+          return;
+        }
+      } else {
+        // Endpoint pickup first; if the ball flew past a player mid-frame,
+        // the swept check catches it so a fast shot cannot skip a keeper.
+        const picked = pickupBall(this.ball, this.players, null, gracePlayer)
+          ?? sweptPickupBall(this.ball, prevX, prevY, this.players, gracePlayer);
+        if (picked) {
+          this.carrier = picked;
+          // Control switches to the new carrier, unless it is the keeper.
+          if (picked.team === 'home' && picked.slot !== 0) this.controlled = picked;
+        }
       }
     }
 

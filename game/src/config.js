@@ -15,8 +15,11 @@ export const BALL_MAX_SPEED = 980;
 export const SHOOT_POWER = 860;
 export const PASS_POWER = 520;
 export const DRIBBLE_OFFSET = 20; // ball sits this far ahead of its carrier
-export const TACKLE_RANGE = 26;
+export const TACKLE_RANGE = 30; // contact tackle: must exceed the 28 px
+// player-separation distance, or a tackle could never trigger at 120 Hz
 export const TACKLE_COOLDOWN = 0.9;
+export const STEAL_GRACE = 0.5; // after a steal, the losing team cannot
+// immediately win the ball back, so a crowd cannot ping-pong possession
 export const STAMINA_MAX = 100;
 export const STAMINA_DRAIN = 34; // per second while sprinting
 export const STAMINA_REGEN = 16; // per second while not sprinting
